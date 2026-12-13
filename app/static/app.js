@@ -1,11 +1,12 @@
 import {
+  INSTRUMENT_PRESETS,
   LAYER_OPTIONS,
   REVERB_OPTIONS,
   TONE_CATEGORIES,
   TONE_VARIATIONS,
   getTonePatch,
   synthEngine,
-} from "/static/synth.js";
+} from "/static/synth.js?v=2";
 
 const state = {
   songs: [],
@@ -32,6 +33,7 @@ const state = {
   logPollTimer: null,
   keyToMidi: {},
   midiToKey: {},
+  keyMapOctaveShift: 0,
   audioCtx: null,
   pianoPlaybackTimers: [],
   pianoPlaying: false,
@@ -139,6 +141,7 @@ function updateMidiDownloadHref() {
 function renderCTS1TonePanel() {
   const catBox = $("toneCategoryBtns");
   const varBox = $("toneVariationBtns");
+  const presetSel = $("selInstrumentPreset");
   const layerSel = $("selToneLayer");
   const reverbSel = $("selToneReverb");
   if (!catBox || !varBox) return;
@@ -149,10 +152,57 @@ function renderCTS1TonePanel() {
   const curReverb = state.settings.tone_reverb || "room";
   const patch = getTonePatch(curCat, curVar);
 
+  const matchedPreset = INSTRUMENT_PRESETS.find(
+    (p) =>
+      p.category === curCat &&
+      p.variation === curVar &&
+      p.layer === curLayer &&
+      p.reverb === curReverb
+  );
+
   if ($("activeToneName")) {
     const layerInfo = curLayer !== "off" ? ` + ${LAYER_OPTIONS.find((l) => l.id === curLayer)?.label.replace("Layer: ", "") || ""}` : "";
-    $("activeToneName").textContent = `${patch.name}${layerInfo}`;
+    const presetTag = matchedPreset ? ` (${matchedPreset.label})` : "";
+    $("activeToneName").textContent = `${patch.name}${layerInfo}${presetTag}`;
   }
+
+  if (presetSel && !presetSel.options.length) {
+    const defOpt = document.createElement("option");
+    defOpt.value = "";
+    defOpt.textContent = "🎵 Preset: Custom";
+    presetSel.appendChild(defOpt);
+    for (const p of INSTRUMENT_PRESETS) {
+      const opt = document.createElement("option");
+      opt.value = p.id;
+      opt.textContent = `🎵 ${p.label}`;
+      presetSel.appendChild(opt);
+    }
+    presetSel.onchange = () => {
+      presetSel.blur();
+      const p = INSTRUMENT_PRESETS.find((x) => x.id === presetSel.value);
+      if (!p) return;
+      state.settings.tone_category = p.category;
+      state.settings.tone_variation = p.variation;
+      state.settings.tone_layer = p.layer;
+      state.settings.tone_reverb = p.reverb;
+      synthEngine.setReverb(p.reverb);
+
+      // Apply recommended octave transpose for the preset
+      state.transpose = p.transpose;
+      if ($("transposeVal")) {
+        $("transposeVal").textContent = `${state.transpose >= 0 ? "+" : ""}${state.transpose} st`;
+      }
+      syncTargetNoteSelect();
+      renderCTS1TonePanel();
+      updateMidiDownloadHref();
+      playPianoNote(p.previewMidi || 60, 0.7, 94);
+      showToast(`Applied preset: ${p.label}`);
+      if (state.currentSong?.status === "ready") {
+        refreshNotes();
+      }
+    };
+  }
+  if (presetSel) presetSel.value = matchedPreset ? matchedPreset.id : "";
 
   catBox.innerHTML = "";
   for (const c of TONE_CATEGORIES) {
@@ -193,6 +243,7 @@ function renderCTS1TonePanel() {
       layerSel.appendChild(opt);
     }
     layerSel.onchange = () => {
+      layerSel.blur();
       state.settings.tone_layer = layerSel.value;
       renderCTS1TonePanel();
       playPianoNote(60, 0.65, 92);
@@ -208,6 +259,7 @@ function renderCTS1TonePanel() {
       reverbSel.appendChild(opt);
     }
     reverbSel.onchange = () => {
+      reverbSel.blur();
       state.settings.tone_reverb = reverbSel.value;
       synthEngine.setReverb(reverbSel.value);
       playPianoNote(60, 0.65, 92);
@@ -378,20 +430,46 @@ function togglePlayNotesOnPiano() {
   state.pianoPlaybackTimers.push(endTid);
 }
 
-// --- Computer Key Mapping (Option 2: Auto-Fit Song Notes or Standard C4-E5) ---
+// --- Computer Key Mapping (Option 2: Auto-Fit Song Notes or Standard C4-E5 + Octave Shift) ---
+function updatePianoLayoutLabel() {
+  const layoutKey = state.settings.keyboard_layout || "61";
+  const layout = KEYBOARD_LAYOUTS[String(layoutKey)] || KEYBOARD_LAYOUTS["61"];
+  const labelEl = $("pianoLayoutLabel");
+  if (!labelEl) return;
+  const mapPreview = String(state.settings.keyboard_key_map || "asdfghjkl;").toUpperCase();
+  const octTag =
+    state.keyMapOctaveShift === 0
+      ? "Oct 0"
+      : `Oct ${state.keyMapOctaveShift > 0 ? "+" : ""}${state.keyMapOctaveShift}`;
+  labelEl.textContent = `${layout.label} · Click keys or press [${mapPreview}] (${octTag}) · Shift Oct: Z / X or [ / ]`;
+}
+
+function shiftKeyMapOctave(delta) {
+  const next = delta === 0 ? 0 : Math.max(-2, Math.min(2, state.keyMapOctaveShift + delta));
+  state.keyMapOctaveShift = next;
+  recomputeKeyMapping();
+  if (state.notes.length && state.notationMode !== "sheet") {
+    renderTextNotes();
+  }
+  const tag = next === 0 ? "0" : `${next > 0 ? "+" : ""}${next}`;
+  showToast(`Keyboard key-map octave: ${tag}`);
+}
+
 function recomputeKeyMapping() {
   const rawKeys = String(state.settings.keyboard_key_map || "asdfghjkl;").toLowerCase();
   const keys = Array.from(new Set(rawKeys.split("").filter((c) => c.trim().length > 0)));
   const mode = state.settings.keyboard_map_mode || "auto_song";
+  const layout = KEYBOARD_LAYOUTS[String(state.settings.keyboard_layout || "61")] || KEYBOARD_LAYOUTS["61"];
+  const octOffset = state.keyMapOctaveShift * 12;
 
   let targetMidis = [];
   if (mode === "auto_song" && state.notes.length > 0) {
     const uniquePitches = Array.from(new Set(state.notes.map((n) => Number(n.midi_pitch)))).sort((a, b) => a - b);
-    targetMidis = uniquePitches.slice(0, keys.length);
+    targetMidis = uniquePitches.slice(0, keys.length).map((m) => m + octOffset);
   } else {
-    // Standard C4 white keys ascending
+    // Standard C4 white keys ascending + octave shift
     const whiteOffsets = [0, 2, 4, 5, 7, 9, 11];
-    let oct = 4;
+    let oct = 4 + state.keyMapOctaveShift;
     let idx = 0;
     while (targetMidis.length < keys.length) {
       targetMidis.push((oct + 1) * 12 + whiteOffsets[idx % 7]);
@@ -403,10 +481,12 @@ function recomputeKeyMapping() {
   state.keyToMidi = {};
   state.midiToKey = {};
   for (let i = 0; i < Math.min(keys.length, targetMidis.length); i++) {
-    state.keyToMidi[keys[i]] = targetMidis[i];
-    state.midiToKey[targetMidis[i]] = keys[i].toUpperCase();
+    const clampedMidi = Math.max(layout.start, Math.min(layout.end, targetMidis[i]));
+    state.keyToMidi[keys[i]] = clampedMidi;
+    state.midiToKey[clampedMidi] = keys[i].toUpperCase();
   }
   updatePianoKeyBadges();
+  updatePianoLayoutLabel();
 }
 
 function updatePianoKeyBadges() {
@@ -452,11 +532,6 @@ function syncTargetNoteSelect() {
 // --- Virtual Piano Keyboard (37 / 49 / 61 / 76 / 88 keys) ---
 function buildVirtualPiano(layoutKey = state.settings.keyboard_layout || "61") {
   const layout = KEYBOARD_LAYOUTS[String(layoutKey)] || KEYBOARD_LAYOUTS["61"];
-  const labelEl = $("pianoLayoutLabel");
-  if (labelEl) {
-    const mapPreview = String(state.settings.keyboard_key_map || "asdfghjkl;").toUpperCase();
-    labelEl.textContent = `${layout.label} · Click keys or press [${mapPreview}] to play`;
-  }
 
   const container = $("virtualPiano");
   container.innerHTML = "";
@@ -472,10 +547,14 @@ function buildVirtualPiano(layoutKey = state.settings.keyboard_layout || "61") {
     key.dataset.midi = String(midi);
     key.textContent = pc === 0 ? label : (blackSet.has(pc) ? "" : names[pc]);
     key.title = label;
-    key.onmousedown = () => {
+    key.addEventListener("pointerdown", (ev) => {
+      ev.preventDefault();
+      if (document.activeElement && typeof document.activeElement.blur === "function") {
+        document.activeElement.blur();
+      }
       playPianoNote(midi, 0.75, 100);
       flashPianoKey(midi, 260);
-    };
+    });
     container.appendChild(key);
   }
   recomputeKeyMapping();
@@ -1457,16 +1536,53 @@ function bindEvents() {
   $("btnPlayPianoNotes").onclick = togglePlayNotesOnPiano;
   $("btnStepPianoNote").onclick = stepPianoNote;
 
-  // Computer keyboard playback (A S D F G H ... configured in Settings)
+  // Computer keyboard playback (A S D F G H ... configured in Settings) + Octave Shift (Z / X or [ / ])
   window.addEventListener("keydown", (ev) => {
     if (ev.repeat || ev.ctrlKey || ev.metaKey || ev.altKey) return;
     const tag = (ev.target && ev.target.tagName) || "";
-    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-    const midi = state.keyToMidi[ev.key.toLowerCase()];
+    if (tag === "INPUT" || tag === "TEXTAREA") return;
+    // Block keys inside modals; for toolbar <select>s, release focus so playing keys work immediately
+    const modalOpen =
+      !$("addModal").classList.contains("hidden") ||
+      !$("settingsModal").classList.contains("hidden") ||
+      !$("songbookModal").classList.contains("hidden");
+    if (modalOpen) return;
+    if (tag === "SELECT" && ev.target && typeof ev.target.blur === "function") {
+      ev.target.blur();
+    }
+    const k = ev.key.toLowerCase();
+
+    if (k === "[") {
+      ev.preventDefault();
+      shiftKeyMapOctave(-1);
+      return;
+    }
+    if (k === "]") {
+      ev.preventDefault();
+      shiftKeyMapOctave(1);
+      return;
+    }
+    if (k === "\\") {
+      ev.preventDefault();
+      shiftKeyMapOctave(0);
+      return;
+    }
+
+    const midi = state.keyToMidi[k];
     if (midi !== undefined) {
       ev.preventDefault();
       playPianoNote(midi, 0.75, 100);
       flashPianoKey(midi, 260);
+      return;
+    }
+
+    // Z / X shift octave when not bound as playing keys in custom key map
+    if (k === "z") {
+      ev.preventDefault();
+      shiftKeyMapOctave(-1);
+    } else if (k === "x") {
+      ev.preventDefault();
+      shiftKeyMapOctave(1);
     }
   });
 
@@ -1661,7 +1777,13 @@ function bindEvents() {
   $("zoomSlider").oninput = () => setWaveformZoom($("zoomSlider").value);
   $("btnZoomIn").onclick = () => setWaveformZoom((state.zoomPxPerSec || 20) + 30);
   $("btnZoomOut").onclick = () => setWaveformZoom(state.zoomPxPerSec - 30);
-  $("selZoomFit").onchange = () => applyZoomFitPreset($("selZoomFit").value);
+  $("selZoomFit").onchange = () => {
+    $("selZoomFit").blur();
+    applyZoomFitPreset($("selZoomFit").value);
+  };
+  if ($("pianoSpeedSelect")) {
+    $("pianoSpeedSelect").onchange = () => $("pianoSpeedSelect").blur();
+  }
 
   $("btnFullRange").onclick = () => {
     if (!state.currentSong) return;
@@ -1745,7 +1867,10 @@ function bindEvents() {
   $("btnTransDown").onclick = () => setTranspose(state.transpose - 1);
   $("btnTransUp").onclick = () => setTranspose(state.transpose + 1);
   $("btnOctUp").onclick = () => setTranspose(state.transpose + 12);
-  $("selTargetNote").onchange = () => setTranspose(Number($("selTargetNote").value || 0));
+  $("selTargetNote").onchange = () => {
+    $("selTargetNote").blur();
+    setTranspose(Number($("selTargetNote").value || 0));
+  };
   $("btnTransReset").onclick = () => setTranspose(0);
   $("minDurMs").onchange = () => refreshNotes();
   $("chkMono").onchange = () => refreshNotes();

@@ -219,7 +219,9 @@ def test_fastapi_end_to_end_workflow(isolated_env: Path):
         assert h.status_code == 200
         assert h.json()["ffmpeg"] is True
         assert client.get("/").status_code == 200
-        assert client.get("/static/app.js").status_code == 200
+        app_js = client.get("/static/app.js")
+        assert app_js.status_code == 200
+        assert "no-store" in app_js.headers.get("cache-control", "")
         assert client.get("/static/synth.js").status_code == 200
         assert client.get("/static/styles.css").status_code == 200
 

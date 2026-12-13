@@ -39,6 +39,89 @@ export const REVERB_OPTIONS = [
   { id: "hall", label: "Reverb: Hall" },
 ];
 
+export const INSTRUMENT_PRESETS = [
+  {
+    id: "flute",
+    label: "Flute / Indian Bansuri",
+    category: "organ",
+    variation: "standard",
+    layer: "off",
+    reverb: "hall",
+    transpose: 12,
+    previewMidi: 72,
+  },
+  {
+    id: "sitar",
+    label: "Sitar / Veena",
+    category: "casio_retro",
+    variation: "modern",
+    layer: "off",
+    reverb: "hall",
+    transpose: 0,
+    previewMidi: 60,
+  },
+  {
+    id: "harmonium",
+    label: "Harmonium",
+    category: "organ",
+    variation: "vintage",
+    layer: "off",
+    reverb: "room",
+    transpose: 0,
+    previewMidi: 60,
+  },
+  {
+    id: "santoor",
+    label: "Santoor / Jal Tarang",
+    category: "synth",
+    variation: "advanced",
+    layer: "epiano:modern",
+    reverb: "hall",
+    transpose: 12,
+    previewMidi: 72,
+  },
+  {
+    id: "violin",
+    label: "Violin / Film Strings",
+    category: "strings",
+    variation: "standard",
+    layer: "strings:advanced",
+    reverb: "hall",
+    transpose: 12,
+    previewMidi: 72,
+  },
+  {
+    id: "shehnai",
+    label: "Shehnai / Nadaswaram",
+    category: "brass",
+    variation: "advanced",
+    layer: "off",
+    reverb: "hall",
+    transpose: 12,
+    previewMidi: 72,
+  },
+  {
+    id: "tanpura",
+    label: "Tanpura Drone Pad",
+    category: "strings",
+    variation: "advanced",
+    layer: "organ:advanced",
+    reverb: "hall",
+    transpose: -12,
+    previewMidi: 48,
+  },
+  {
+    id: "film_ballad",
+    label: "Film Piano + Strings Ballad",
+    category: "piano",
+    variation: "standard",
+    layer: "strings:standard",
+    reverb: "hall",
+    transpose: 0,
+    previewMidi: 60,
+  },
+];
+
 export const TONE_CATALOG = {
   piano: {
     standard: {
@@ -691,13 +774,21 @@ class CTS1SynthEngine {
       this.setReverb(reverb);
     }
 
-    const primaryPatch = getTonePatch(category, variation);
-    this._triggerVoice(ctx, primaryPatch, midi, durationSec, velocity, 1.0);
+    const trigger = () => {
+      const primaryPatch = getTonePatch(category, variation);
+      this._triggerVoice(ctx, primaryPatch, midi, durationSec, velocity, 1.0);
 
-    if (layer && layer !== "off" && layer.includes(":")) {
-      const [lCat, lVar] = layer.split(":");
-      const layerPatch = getTonePatch(lCat, lVar);
-      this._triggerVoice(ctx, layerPatch, midi, durationSec, velocity, 0.45);
+      if (layer && layer !== "off" && layer.includes(":")) {
+        const [lCat, lVar] = layer.split(":");
+        const layerPatch = getTonePatch(lCat, lVar);
+        this._triggerVoice(ctx, layerPatch, midi, durationSec, velocity, 0.45);
+      }
+    };
+
+    if (ctx.state === "suspended") {
+      ctx.resume().then(trigger).catch(trigger);
+    } else {
+      trigger();
     }
   }
 }

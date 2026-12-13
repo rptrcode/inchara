@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ಇಂಚರ (Inchara) — Keyboard Notes & Stem Studio</title>
-  <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="/static/styles.css?v=2" />
   <!-- Optional CDN libraries with graceful offline fallbacks in app.js -->
   <script src="https://unpkg.com/wavesurfer.js@7/dist/wavesurfer.min.js" defer></script>
   <script src="https://unpkg.com/wavesurfer.js@7/dist/plugins/regions.min.js" defer></script>
@@ -256,6 +256,7 @@
                 <strong id="activeToneName">German Concert Grand</strong>
               </div>
               <div class="cts1-extras">
+                <select id="selInstrumentPreset" class="select select-sm" title="One-click Indian & classic instrument sound preset"></select>
                 <select id="selToneLayer" class="select select-sm" title="Dual-tone layer (blend second instrument)"></select>
                 <select id="selToneReverb" class="select select-sm" title="Built-in Reverb"></select>
               </div>
@@ -622,6 +623,6 @@
   <section id="printArea" class="print-only"></section>
 
   <div id="toast" class="toast hidden no-print"></div>
-  <script type="module" src="/static/app.js"></script>
+  <script type="module" src="/static/app.js?v=2"></script>
 </body>
 </html>
