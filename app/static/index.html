@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ಇಂಚರ (Inchara) — Keyboard Notes & Stem Studio</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+  <!-- Optional CDN libraries with graceful offline fallbacks in app.js -->
+  <script src="https://unpkg.com/wavesurfer.js@7/dist/wavesurfer.min.js" defer></script>
+  <script src="https://unpkg.com/wavesurfer.js@7/dist/plugins/regions.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/opensheetmusicdisplay@1.8.9/build/opensheetmusicdisplay.min.js" defer></script>
+</head>
+<body>
+  <header class="topbar no-print">
+    <div class="brand">
+      <span class="brand-icon">🎹</span>
+      <div>
+        <h1>ಇಂಚರ (Inchara)</h1>
+        <p class="subtitle">Keyboard Notes · Stem Separation · Local + Colab GPU</p>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <div class="colab-bar" id="colabBar">
+        <span class="dot" id="colabDot"></span>
+        <span id="colabStatusText">Colab GPU: checking...</span>
+        <button class="btn btn-sm" id="btnColabStart" title="Start warm T4 GPU session via google-colab-cli">Start T4</button>
+        <button class="btn btn-sm btn-ghost" id="btnColabStop" title="Stop Colab session">Stop</button>
+      </div>
+      <button class="btn btn-sm btn-ghost" id="btnToggleLogs" title="Toggle live Colab & Python verbose logs">🧾 Logs</button>
+      <button class="btn btn-sm btn-ghost" id="btnOpenSettings" title="App Settings & Theme">⚙ Settings</button>
+      <button class="btn btn-secondary" id="btnOpenSongbook">📖 Songbook</button>
+      <button class="btn btn-primary" id="btnOpenAdd">+ Add Song</button>
+    </div>
+  </header>
+
+  <div class="layout no-print">
+    <!-- Left Sidebar: Personal Song Library -->
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <h2>Song Library</h2>
+        <label class="fav-toggle">
+          <input type="checkbox" id="filterFav" /> ★ Favorites
+        </label>
+      </div>
+      <input type="search" id="searchInput" class="input" placeholder="Search title, key, notes..." />
+      <div class="tag-chips" id="tagFilterBar"></div>
+      <div class="song-list" id="songList">
+        <div class="empty-hint">No songs yet. Click <b>+ Add Song</b> to upload an MP3 or paste a YouTube link.</div>
+      </div>
+    </aside>
+
+    <!-- Main Studio Workspace -->
+    <main class="studio" id="studio">
+      <div class="welcome-panel" id="welcomePanel">
+        <h2>Welcome to ಇಂಚರ (Inchara)</h2>
+        <p>Upload an MP3/MPEG/WAV file or paste a YouTube link to separate vocals &amp; instruments (lossless <code>.flac</code>) and extract standard <code>.mid</code> &amp; <code>.musicxml</code> keyboard notes.</p>
+        <div class="welcome-cards">
+          <div class="card">
+            <h3>1. Keyboard Notes &amp; Print</h3>
+            <p>Select any time duration, view Western notes, Sargam, visual piano, or sheet music, transpose keys, save snippets, and print to paper.</p>
+          </div>
+          <div class="card">
+            <h3>2. Instrumental &amp; Vocals</h3>
+            <p>Switch cleanly between Original, Instrumental Only (remove voice), and Vocals Only (remove instruments), and export trimmed clips.</p>
+          </div>
+          <div class="card">
+            <h3>3. Colab GPU + Local Mode</h3>
+            <p>Offload Demucs &amp; Basic Pitch directly to a Colab T4 GPU via <code>google-colab-cli</code>, or test immediately with Local Fallback mode.</p>
+          </div>
+        </div>
+        <button class="btn btn-primary btn-lg" id="btnWelcomeAdd">+ Add Your First Song</button>
+      </div>
+
+      <div class="song-workspace hidden" id="songWorkspace">
+        <!-- Song Header -->
+        <section class="panel song-header">
+          <div class="song-title-row">
+            <div>
+              <h2 id="songTitle">Song Title</h2>
+              <div class="meta-pills" id="songMetaPills"></div>
+            </div>
+            <div class="song-header-actions">
+              <button class="btn btn-sm" id="btnFavSong" title="Toggle Favorite">☆</button>
+              <select id="selDifficulty" class="select select-sm" title="Difficulty">
+                <option value="easy">Easy</option>
+                <option value="medium">Medium</option>
+                <option value="hard">Hard</option>
+              </select>
+              <button class="btn btn-sm" id="btnReprocessColab" title="Reprocess cached FLAC on Colab GPU">⚡ Colab GPU</button>
+              <button class="btn btn-sm btn-danger" id="btnDeleteSong">Delete</button>
+            </div>
+          </div>
+
+          <div class="tags-edit-row">
+            <span class="label-inline">Tags:</span>
+            <input type="text" id="editTagsInput" class="input input-sm" placeholder="bollywood, piano, melody" />
+            <button class="btn btn-sm" id="btnSaveMeta">Save Info</button>
+          </div>
+
+          <!-- Job Progress Banner -->
+          <div class="job-banner hidden" id="jobBanner">
+            <div class="job-banner-top">
+              <strong id="jobStep">Processing...</strong>
+              <div style="display:flex;align-items:center;gap:0.5rem;">
+                <span id="jobPct">0%</span>
+                <button class="btn btn-xs btn-ghost" id="btnJobShowLogs">🧾 View Live Logs</button>
+              </div>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" id="jobFill" style="width: 0%"></div>
+            </div>
+            <p class="job-msg" id="jobMsg"></p>
+          </div>
+        </section>
+
+        <!-- Feature 2 & 3 + Waveform & Practice Controls -->
+        <section class="panel">
+          <div class="section-head">
+            <h3>Audio Stems &amp; Time Duration Selector</h3>
+            <div class="stem-tabs" id="stemTabs">
+              <button class="tab active" data-stem="original">Original</button>
+              <button class="tab" data-stem="instrumental">Instrumental Only</button>
+              <button class="tab" data-stem="vocals">Vocals Only</button>
+            </div>
+          </div>
+
+          <div id="waveform" class="waveform-box"></div>
+          <div class="note-timeline-wrap" id="noteTimelineWrap" title="Zoomed time-aligned notes (click a note to seek & play)">
+            <div class="note-timeline" id="noteTimeline"></div>
+          </div>
+          <audio id="audioEl" controls class="native-audio"></audio>
+
+          <div class="controls-grid">
+            <div class="control-group">
+              <button class="btn btn-primary" id="btnPlayPause">▶ Play</button>
+              <label class="checkbox-pill">
+                <input type="checkbox" id="chkLoop" /> 🔁 A-B Loop
+              </label>
+              <a class="btn btn-sm" id="btnDownloadStem" href="#" download>⬇ Download Stem (.flac)</a>
+            </div>
+
+            <div class="control-group">
+              <label>Zoom:</label>
+              <button class="btn btn-xs" id="btnZoomOut" title="Zoom out waveform">🔍−</button>
+              <input type="range" id="zoomSlider" min="0" max="200" step="10" value="0" style="width:90px;" />
+              <button class="btn btn-xs" id="btnZoomIn" title="Zoom in waveform">🔍+</button>
+              <select id="selZoomFit" class="select select-sm" title="Zoom fit preset">
+                <option value="whole">Fit: Whole Song</option>
+                <option value="range">Fit: Applied Range</option>
+                <option value="10">Fit: 10s Window</option>
+                <option value="30">Fit: 30s Window</option>
+                <option value="60">Fit: 60s Window</option>
+              </select>
+              <span class="muted-sm" id="zoomVal">Fit</span>
+            </div>
+
+            <div class="control-group">
+              <label>Speed: <strong id="speedVal">1.00x</strong></label>
+              <input type="range" id="speedSlider" min="0.25" max="2.0" step="0.05" value="1.0" />
+              <span class="muted-sm">(pitch-preserved)</span>
+            </div>
+          </div>
+
+          <div class="slice-bar">
+            <div class="field-inline">
+              <label>Start (s)</label>
+              <input type="number" id="startSec" class="input input-num" min="0" step="0.5" value="0" />
+            </div>
+            <div class="field-inline">
+              <label>End (s)</label>
+              <input type="number" id="endSec" class="input input-num" min="0" step="0.5" value="30" />
+            </div>
+            <button class="btn btn-sm" id="btnFullRange">Full Song</button>
+            <button class="btn btn-sm btn-secondary" id="btnApplySlice">Apply Range</button>
+
+            <div class="divider-v"></div>
+
+            <input type="text" id="sectionLabel" class="input input-sm" placeholder="Section name (e.g. Chorus)" />
+            <button class="btn btn-sm" id="btnSaveSection">+ Save Section</button>
+
+            <div class="divider-v"></div>
+
+            <select id="clipFmt" class="select select-sm">
+              <option value="flac">Clip .flac</option>
+              <option value="mp3">Clip .mp3</option>
+            </select>
+            <button class="btn btn-sm" id="btnExportClip">✂ Export Clip</button>
+          </div>
+
+          <div class="sections-list" id="sectionsList"></div>
+        </section>
+
+        <!-- Feature 1: Keyboard Notes, Virtual Piano, Sheet Music & Print -->
+        <section class="panel">
+          <div class="section-head">
+            <h3>
+              Keyboard Music Notes
+              <span class="badge" id="appliedRangeBadge">Range: 0:00.0 – 0:30.0</span>
+              <span class="badge" id="noteCountBadge">0 notes</span>
+            </h3>
+            <div class="notation-tabs" id="notationTabs">
+              <button class="tab active" data-mode="western">Keyboard &amp; Letters</button>
+              <button class="tab" data-mode="sargam">Sargam (Sa Re Ga)</button>
+              <button class="tab" data-mode="sheet">Sheet Music (.musicxml)</button>
+            </div>
+          </div>
+
+          <div class="notes-toolbar">
+            <div class="field-inline">
+              <label>Transpose / Octave:</label>
+              <button class="btn btn-xs" id="btnOctDown" title="Shift down 1 octave (-12 semitones)">−1 Oct</button>
+              <button class="btn btn-xs" id="btnTransDown" title="Shift down 1 semitone">−1</button>
+              <strong id="transposeVal">0 st</strong>
+              <button class="btn btn-xs" id="btnTransUp" title="Shift up 1 semitone">+1</button>
+              <button class="btn btn-xs" id="btnOctUp" title="Shift up 1 octave (+12 semitones)">+1 Oct</button>
+              <label style="margin-left:0.25rem;">C4 →</label>
+              <select id="selTargetNote" class="select select-sm" title="Shift C4 directly to a target root note (e.g. G4, A4)"></select>
+              <button class="btn btn-xs btn-ghost" id="btnTransReset">Reset</button>
+            </div>
+
+            <div class="field-inline">
+              <label>Min Note (ms):</label>
+              <input type="number" id="minDurMs" class="input input-num" min="0" max="1000" step="20" value="80" />
+            </div>
+
+            <label class="checkbox-pill">
+              <input type="checkbox" id="chkMono" checked /> Melody Only
+            </label>
+
+            <div class="toolbar-right">
+              <select id="pianoSpeedSelect" class="select select-sm" title="Piano notes playback speed">
+                <option value="sync">Speed: Match Audio</option>
+                <option value="0.25">Piano: 0.25x</option>
+                <option value="0.5">Piano: 0.50x</option>
+                <option value="0.75">Piano: 0.75x</option>
+                <option value="1.0">Piano: 1.00x</option>
+                <option value="1.25">Piano: 1.25x</option>
+                <option value="1.5">Piano: 1.50x</option>
+                <option value="2.0">Piano: 2.00x</option>
+              </select>
+              <button class="btn btn-sm btn-secondary" id="btnPlayPianoNotes" title="Play extracted notes on built-in piano synth">🎹 Play Notes</button>
+              <button class="btn btn-sm" id="btnStepPianoNote" title="Step forward one note at a time">⏭ Step</button>
+              <a class="btn btn-sm" id="btnDownloadMidi" href="#" download>⬇ .mid</a>
+              <a class="btn btn-sm" id="btnDownloadXml" href="#" download>⬇ .musicxml</a>
+              <button class="btn btn-sm btn-secondary" id="btnSaveSnippet">💾 Save Notes</button>
+              <button class="btn btn-sm btn-primary" id="btnPrintCurrent">🖨 Print Sheet</button>
+            </div>
+          </div>
+
+          <!-- Casio CT-S1 Inspired Tone Selector Panel -->
+          <div class="cts1-panel" id="cts1Panel">
+            <div class="cts1-row">
+              <div class="cts1-brand">
+                <span class="cts1-badge">CT-S1 Tone</span>
+                <strong id="activeToneName">German Concert Grand</strong>
+              </div>
+              <div class="cts1-extras">
+                <select id="selToneLayer" class="select select-sm" title="Dual-tone layer (blend second instrument)"></select>
+                <select id="selToneReverb" class="select select-sm" title="Built-in Reverb"></select>
+              </div>
+            </div>
+            <div class="cts1-row">
+              <div class="cts1-group" id="toneCategoryBtns" aria-label="Tone Categories"></div>
+              <div class="cts1-divider"></div>
+              <div class="cts1-group" id="toneVariationBtns" aria-label="Tone Variations"></div>
+            </div>
+          </div>
+
+          <!-- Interactive Visual Keyboard (configurable 37 / 49 / 61 / 76 / 88 keys in Settings) -->
+          <div class="piano-wrap">
+            <div class="muted-sm" id="pianoLayoutLabel" style="margin-bottom:0.3rem;">61-key Keyboard (C2 – C7)</div>
+            <div class="piano" id="virtualPiano"></div>
+          </div>
+
+          <!-- Letter / Sargam Note View -->
+          <div id="textNotesView">
+            <div class="now-playing-bar" id="nowPlayingBar">
+              <span class="muted-sm">Now Playing:</span>
+              <strong id="nowPlayingText">—</strong>
+            </div>
+            <div class="note-chips" id="noteChips"></div>
+            <div class="printable-bars" id="printableBars"></div>
+          </div>
+
+          <!-- MusicXML Sheet View (OSMD) -->
+          <div id="sheetMusicView" class="sheet-view hidden">
+            <div id="osmdContainer"></div>
+          </div>
+        </section>
+
+        <!-- Saved Snippets & Practice Notes -->
+        <section class="panel split-panel">
+          <div>
+            <h3>Saved Note Sheets (This Song)</h3>
+            <div id="songSnippetsList" class="snippets-list"></div>
+          </div>
+          <div>
+            <h3>Practice Notes</h3>
+            <textarea id="practiceNotes" class="textarea" rows="5" placeholder="Fingerings, scale tips, tempo goals..."></textarea>
+            <button class="btn btn-sm" id="btnSavePracticeNotes">Save Notes</button>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- Add Song Modal -->
+  <div class="modal-backdrop hidden no-print" id="addModal">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>Add Song to ಇಂಚರ (Inchara)</h3>
+        <button class="btn btn-xs btn-ghost" id="btnCloseAdd">✕</button>
+      </div>
+
+      <div class="modal-tabs">
+        <button class="tab active" data-ingest="upload">Upload MP3 / MPEG / WAV</button>
+        <button class="tab" data-ingest="youtube">YouTube Link (yt-dlp)</button>
+      </div>
+
+      <form id="addSongForm">
+        <div id="ingestUploadFields">
+          <label class="field-label">Audio File (converted locally to lossless .flac)</label>
+          <input type="file" id="audioFileInput" accept="audio/*,.mp3,.mpeg,.wav,.flac,.m4a" class="input" />
+        </div>
+
+        <div id="ingestYoutubeFields" class="hidden">
+          <label class="field-label">YouTube URL</label>
+          <input type="url" id="ytUrlInput" placeholder="https://www.youtube.com/watch?v=..." class="input" />
+        </div>
+
+        <label class="field-label">Title (optional)</label>
+        <input type="text" id="newTitleInput" placeholder="Auto-detected if left blank" class="input" />
+
+        <div class="form-row-2">
+          <div>
+            <label class="field-label">Processing Backend</label>
+            <select id="newBackend" class="select">
+              <option value="local">Local Fallback (Instant, CPU/DSP)</option>
+              <option value="colab">Colab GPU T4 (Demucs + Basic Pitch via colab-cli)</option>
+            </select>
+          </div>
+          <div>
+            <label class="field-label">Extract Notes From</label>
+            <select id="newTranscribeSource" class="select">
+              <option value="vocals">Vocals Stem (Best for Melody)</option>
+              <option value="instrumental">Instrumental Stem</option>
+              <option value="full">Full Mix</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div>
+            <label class="field-label">Difficulty</label>
+            <select id="newDifficulty" class="select">
+              <option value="easy">Easy</option>
+              <option value="medium" selected>Medium</option>
+              <option value="hard">Hard</option>
+            </select>
+          </div>
+          <div>
+            <label class="field-label">Tags (comma-separated)</label>
+            <input type="text" id="newTags" placeholder="classical, bollywood, practice" class="input" />
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" id="btnCancelAdd">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="btnSubmitAdd">Process Song</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Printable Songbook Modal -->
+  <div class="modal-backdrop hidden no-print" id="songbookModal">
+    <div class="modal modal-lg">
+      <div class="modal-head">
+        <h3>Printable Songbook Builder</h3>
+        <button class="btn btn-xs btn-ghost" id="btnCloseSongbook">✕</button>
+      </div>
+      <p class="muted-sm">Select saved note sheets from any song in your library to bundle into a multi-page printable songbook.</p>
+      <div id="songbookChecklist" class="songbook-list"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" id="btnCancelSongbook">Close</button>
+        <button type="button" class="btn btn-primary" id="btnPrintSongbook">🖨 Print Selected Songbook</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Grouped Settings Modal -->
+  <div class="modal-backdrop hidden no-print" id="settingsModal">
+    <div class="modal modal-lg">
+      <div class="modal-head">
+        <h3>⚙ Settings</h3>
+        <button class="btn btn-xs btn-ghost" id="btnCloseSettings">✕</button>
+      </div>
+
+      <form id="settingsForm">
+        <div class="settings-group">
+          <h4>Appearance</h4>
+          <div class="form-row-2">
+            <div>
+              <label class="field-label">Theme</label>
+              <select id="setTheme" class="select">
+                <option value="dark">Dark</option>
+                <option value="light">Light</option>
+              </select>
+            </div>
+            <div style="display:flex;align-items:flex-end;padding-bottom:0.45rem;">
+              <label class="checkbox-pill">
+                <input type="checkbox" id="setAutoOpenLogs" /> Auto-open Verbose Logs on job start
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-group">
+          <h4>Processing &amp; Colab GPU</h4>
+          <div class="form-row-2">
+            <div>
+              <label class="field-label">Default Backend</label>
+              <select id="setDefaultBackend" class="select">
+                <option value="local">Local Fallback (CPU/DSP)</option>
+                <option value="colab">Colab GPU (google-colab-cli)</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label">Colab GPU Type</label>
+              <select id="setColabGpu" class="select">
+                <option value="T4">T4 (Standard)</option>
+                <option value="L4">L4 (Pro)</option>
+                <option value="A100">A100 (Pro)</option>
+                <option value="H100">H100 (Pro)</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row-2">
+            <div>
+              <label class="field-label">Colab Session Name</label>
+              <input type="text" id="setColabSession" class="input" value="inchara" />
+            </div>
+            <div>
+              <label class="field-label">Default Transcription Source</label>
+              <select id="setDefaultTranscribe" class="select">
+                <option value="vocals">Vocals Stem (Melody)</option>
+                <option value="instrumental">Instrumental Stem</option>
+                <option value="full">Full Mix</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row-2">
+            <div>
+              <label class="field-label">Colab Heartbeat Interval (sec)</label>
+              <input type="number" id="setHeartbeatSec" class="input" min="3" max="120" value="10" />
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-group">
+          <h4>Playback &amp; Keyboard Notation</h4>
+          <div class="form-row-2">
+            <div>
+              <label class="field-label">Piano Keyboard Layout</label>
+              <select id="setKeyboardLayout" class="select">
+                <option value="37">37 Keys (C3 – C6 · Compact)</option>
+                <option value="49">49 Keys (C2 – C6 · 4 Octaves)</option>
+                <option value="61">61 Keys (C2 – C7 · Standard Keyboard)</option>
+                <option value="76">76 Keys (E1 – G7 · Stage)</option>
+                <option value="88">88 Keys (A0 – C8 · Full Piano)</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label">Default Notation View</label>
+              <select id="setDefaultNotation" class="select">
+                <option value="western">Keyboard &amp; Letters</option>
+                <option value="sargam">Sargam (Sa Re Ga)</option>
+                <option value="sheet">Sheet Music (.musicxml)</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row-2">
+            <div>
+              <label class="field-label">Computer Key Mapping Mode</label>
+              <select id="setKeyboardMapMode" class="select">
+                <option value="auto_song">Auto-Fit Song Notes (Recommended)</option>
+                <option value="standard">Standard White Keys (C4 – E5)</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label">Mapped Computer Keys (low → high)</label>
+              <input type="text" id="setKeyboardKeyMap" class="input" value="asdfghjkl;" maxlength="26" placeholder="asdfghjkl;" />
+            </div>
+          </div>
+          <div class="form-row-2">
+            <div>
+              <label class="field-label">Piano Play Speed</label>
+              <select id="setPianoPlaySpeed" class="select">
+                <option value="sync">Match Audio Speed Slider</option>
+                <option value="0.25">0.25x (Very Slow)</option>
+                <option value="0.5">0.50x (Half Speed)</option>
+                <option value="0.75">0.75x (Practice)</option>
+                <option value="1.0">1.00x (Normal)</option>
+                <option value="1.25">1.25x</option>
+                <option value="1.5">1.50x</option>
+                <option value="2.0">2.00x</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label">Piano Playback Mode</label>
+              <select id="setPianoPlayMode" class="select">
+                <option value="original_timing">Original Song Timing</option>
+                <option value="even_bpm">Steady Practice BPM (Even Notes)</option>
+                <option value="step">Step Mode (One Note per Click)</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row-2">
+            <div>
+              <label class="field-label">Practice BPM (for Steady BPM Mode)</label>
+              <input type="number" id="setPianoPracticeBpm" class="input" min="40" max="180" step="5" value="80" />
+            </div>
+            <div>
+              <label class="field-label">Default Min Note Duration (ms)</label>
+              <input type="number" id="setMinDurMs" class="input" min="0" max="1000" step="10" value="80" />
+            </div>
+          </div>
+          <div class="form-row-2">
+            <div>
+              <label class="field-label">Default Initial Slice Range (sec)</label>
+              <input type="number" id="setSliceSec" class="input" min="5" max="600" value="30" />
+            </div>
+          </div>
+          <div class="form-row-2">
+            <div>
+              <label class="field-label">Default CT-S1 Tone Category</label>
+              <select id="setToneCategory" class="select">
+                <option value="piano">Piano</option>
+                <option value="epiano">E. Piano</option>
+                <option value="organ">Organ</option>
+                <option value="strings">Strings</option>
+                <option value="brass">Brass</option>
+                <option value="synth">Synth</option>
+                <option value="casio_retro">Casio Retro (VL-1 / CZ-101 / VZ-1 / CT-201)</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label">Default Tone Variation</label>
+              <select id="setToneVariation" class="select">
+                <option value="standard">Standard</option>
+                <option value="advanced">Advanced</option>
+                <option value="modern">Modern</option>
+                <option value="vintage">Vintage</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row-2">
+            <div>
+              <label class="field-label">Default Tone Layer</label>
+              <select id="setToneLayer" class="select">
+                <option value="off">Off</option>
+                <option value="strings:standard">Warm Strings</option>
+                <option value="strings:advanced">Slow Lush Pad</option>
+                <option value="organ:advanced">Church Organ</option>
+                <option value="epiano:modern">FM Digital EP</option>
+                <option value="synth:advanced">Bell Pad</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label">Default Reverb</label>
+              <select id="setToneReverb" class="select">
+                <option value="off">Off</option>
+                <option value="room">Room</option>
+                <option value="hall">Hall</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row-2">
+            <div>
+              <label class="field-label">Default Clip Export Format</label>
+              <select id="setClipFmt" class="select">
+                <option value="flac">FLAC (Lossless)</option>
+                <option value="mp3">MP3</option>
+              </select>
+            </div>
+            <div style="display:flex;align-items:flex-end;padding-bottom:0.45rem;">
+              <label class="checkbox-pill">
+                <input type="checkbox" id="setDefaultMono" checked /> Melody Only (Monophonic) by default
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" id="btnCancelSettings">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Settings</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Optional Live Verbose Logs Drawer (Colab + Python + Heartbeats) -->
+  <section id="logsDrawer" class="logs-drawer hidden no-print">
+    <div class="logs-header">
+      <div style="display:flex;align-items:center;gap:0.5rem;">
+        <strong>🧾 Verbose Logs</strong>
+        <button class="tab active" data-logtab="job">Current Job (Colab + Python)</button>
+        <button class="tab" data-logtab="system">System &amp; Colab Session</button>
+      </div>
+      <div style="display:flex;align-items:center;gap:0.45rem;">
+        <label class="checkbox-pill"><input type="checkbox" id="chkLogAutoScroll" checked /> Auto-scroll</label>
+        <button class="btn btn-xs" id="btnCopyLogs">Copy</button>
+        <button class="btn btn-xs btn-ghost" id="btnClearLogs">Clear</button>
+        <button class="btn btn-xs btn-ghost" id="btnCloseLogs">✕</button>
+      </div>
+    </div>
+    <pre id="logsContent" class="logs-content">No logs yet. Start a Colab session or process a song to see live output and 10s heartbeats.</pre>
+  </section>
+
+  <!-- Dedicated Print Area (hidden on screen, shown cleanly on paper / Save as PDF) -->
+  <section id="printArea" class="print-only"></section>
+
+  <div id="toast" class="toast hidden no-print"></div>
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>
