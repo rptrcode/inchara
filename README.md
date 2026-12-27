@@ -172,12 +172,19 @@ curl -X POST "http://127.0.0.1:8000/api/songs/<SONG_ID>/export-clip" \
 - **Notation & Exports:** Western letter notes, Indian Sargam (`Sa Re Ga Ma`), MusicXML sheet music, standard `.mid` / `.musicxml` export, and trimmed `.flac` / `.mp3` clips.
 - **Practice Studio:** A-B loop, saved sections, pitch-preserved speed control, key/octave transpose, 37–88 key virtual piano with 28 offline synth tones, and printable Songbook builder.
 - **Compute Modes:** Local CPU/DSP fallback for instant offline use and Google Colab GPU offload via `google-colab-cli` with live verbose logs.
+- **Single-Owner Authentication:** Optional password-protected owner session (`INCHARA_AUTH_ENABLED=true`) for hosted deployments.
 
 ### Planned
 - Multi-stem (4-stem / 6-stem) mixer & "minus-one" practice track exporter
 - Automatic chord progression detection & manual note editor
 - Sampled GM SoundFont (`.sf2`) playback & Web MIDI hardware keyboard integration
 - Auto-synced karaoke lyrics & vocal pitch contour visualizer
+
+---
+
+## Troubleshooting
+
+See [TROUBLESHOOTING.md](TROUBLESHOOTING.md) for common setup, audio, Colab, and playback issues.
 
 ---
 

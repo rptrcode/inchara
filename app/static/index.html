@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ಇಂಚರ (Inchara) — Keyboard Notes & Stem Studio</title>
-  <link rel="stylesheet" href="/static/styles.css?v=2" />
+  <link rel="stylesheet" href="/static/styles.css?v=3" />
   <!-- Optional CDN libraries with graceful offline fallbacks in app.js -->
   <script src="https://unpkg.com/wavesurfer.js@7/dist/wavesurfer.min.js" defer></script>
   <script src="https://unpkg.com/wavesurfer.js@7/dist/plugins/regions.min.js" defer></script>
@@ -31,6 +31,7 @@
       <button class="btn btn-sm btn-ghost" id="btnOpenSettings" title="App Settings & Theme">⚙ Settings</button>
       <button class="btn btn-secondary" id="btnOpenSongbook">📖 Songbook</button>
       <button class="btn btn-primary" id="btnOpenAdd">+ Add Song</button>
+      <button class="btn btn-sm btn-ghost hidden" id="btnSignOut" title="Sign out of owner session">Sign Out</button>
     </div>
   </header>
 
@@ -619,10 +620,37 @@
     <pre id="logsContent" class="logs-content">No logs yet. Start a Colab session or process a song to see live output and 10s heartbeats.</pre>
   </section>
 
+  <!-- Owner Sign-In Overlay (shown when single-owner auth is enforced) -->
+  <div id="authOverlay" class="auth-overlay hidden no-print" role="dialog" aria-modal="true" aria-labelledby="authTitle">
+    <div class="auth-card">
+      <div class="auth-header">
+        <span class="brand-icon">🎹</span>
+        <div>
+          <h2 id="authTitle">ಇಂಚರ (Inchara)</h2>
+          <p class="subtitle">Sign in to your private music studio</p>
+        </div>
+      </div>
+      <form id="authForm" class="auth-form">
+        <label for="authPassword">Owner Password</label>
+        <input
+          type="password"
+          id="authPassword"
+          class="input"
+          autocomplete="current-password"
+          placeholder="Enter your owner password"
+          required
+        />
+        <p id="authError" class="auth-error hidden" role="alert"></p>
+        <p id="authHint" class="auth-hint hidden"></p>
+        <button type="submit" id="btnAuthSubmit" class="btn btn-primary auth-submit">Sign In</button>
+      </form>
+    </div>
+  </div>
+
   <!-- Dedicated Print Area (hidden on screen, shown cleanly on paper / Save as PDF) -->
   <section id="printArea" class="print-only"></section>
 
   <div id="toast" class="toast hidden no-print"></div>
-  <script type="module" src="/static/app.js?v=2"></script>
+  <script type="module" src="/static/app.js?v=3"></script>
 </body>
 </html>

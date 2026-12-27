@@ -8,10 +8,17 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app import config, db
+from app.auth import (
+    AuthenticationError,
+    SignInThrottledError,
+    auth_router,
+    configure_auth,
+)
+from app.auth.dependencies import optional_session_token
 from app.schemas import (
     ClipExportRequest,
     ColabSessionRequest,
@@ -44,16 +51,59 @@ from app.services.notation import (
 from app.services.pipeline import submit_song_pipeline
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+PUBLIC_API_PATHS = frozenset({"/api/health", "/api/auth/status", "/api/auth/sign-in"})
+
+
+def _ensure_auth(target_app: FastAPI):
+    desired_db = config.DB_PATH
+    desired_enabled = config.is_auth_enabled()
+    desired_seconds = config.get_session_hours() * 3600
+    current_sig = getattr(target_app.state, "_auth_sig", None)
+    desired_sig = (str(desired_db), desired_enabled, desired_seconds)
+    if current_sig != desired_sig or not hasattr(target_app.state, "auth"):
+        target_app.state.auth = configure_auth(
+            desired_db,
+            enabled=desired_enabled,
+            session_seconds=desired_seconds,
+        )
+        target_app.state._auth_sig = desired_sig
+    return target_app.state.auth
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     config.ensure_directories()
     db.init_db()
+    _ensure_auth(_app)
     yield
 
 
 app = FastAPI(title="ಇಂಚರ (Inchara)", version="1.0.0", lifespan=lifespan)
+
+
+@app.exception_handler(AuthenticationError)
+async def _handle_auth_error(_request: Request, exc: AuthenticationError):
+    return JSONResponse(status_code=401, content={"detail": str(exc)})
+
+
+@app.exception_handler(SignInThrottledError)
+async def _handle_throttle_error(_request: Request, exc: SignInThrottledError):
+    return JSONResponse(status_code=429, content={"detail": str(exc)})
+
+
+@app.middleware("http")
+async def require_owner_api_auth(request: Request, call_next):
+    path = request.url.path
+    if path.startswith("/api/"):
+        auth = _ensure_auth(request.app)
+        if path not in PUBLIC_API_PATHS and auth.is_enforced():
+            token = optional_session_token(request)
+            if not token or not auth.is_token_valid(token):
+                return JSONResponse(
+                    status_code=401,
+                    content={"detail": "Valid owner session required"},
+                )
+    return await call_next(request)
 
 
 @app.middleware("http")
@@ -64,6 +114,7 @@ async def disable_static_cache(request: Request, call_next):
     return response
 
 
+app.include_router(auth_router)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 

@@ -15,6 +15,20 @@ DEFAULT_COLAB_GPU = os.environ.get("INCHARA_COLAB_GPU", "T4")
 DEFAULT_COLAB_SESSION = os.environ.get("INCHARA_COLAB_SESSION", "inchara")
 
 
+def is_auth_enabled() -> bool:
+    raw = os.environ.get("INCHARA_AUTH_ENABLED", "").strip().lower()
+    return raw in {"1", "true", "yes", "on"}
+
+
+def get_session_hours() -> int:
+    raw = os.environ.get("INCHARA_SESSION_HOURS", "8").strip()
+    try:
+        hours = int(raw)
+        return max(1, hours)
+    except ValueError:
+        return 8
+
+
 def ensure_directories() -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     SONGS_DIR.mkdir(parents=True, exist_ok=True)

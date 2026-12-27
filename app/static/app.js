@@ -6,7 +6,61 @@ import {
   TONE_VARIATIONS,
   getTonePatch,
   synthEngine,
-} from "/static/synth.js?v=2";
+} from "/static/synth.js?v=3";
+
+const AUTH_TOKEN_KEY = "inchara_auth_token";
+let authEnforced = false;
+let appBooted = false;
+
+function getAuthToken() {
+  try {
+    return sessionStorage.getItem(AUTH_TOKEN_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+function setAuthToken(token) {
+  try {
+    if (token) {
+      sessionStorage.setItem(AUTH_TOKEN_KEY, token);
+    } else {
+      sessionStorage.removeItem(AUTH_TOKEN_KEY);
+    }
+  } catch {}
+}
+
+function showAuthOverlay(errorMsg = "", ownerProvisioned = true) {
+  const overlay = $("authOverlay");
+  const errEl = $("authError");
+  const hintEl = $("authHint");
+  const pwdEl = $("authPassword");
+  if (!overlay) return;
+  overlay.classList.remove("hidden");
+  if (errorMsg) {
+    errEl.textContent = errorMsg;
+    errEl.classList.remove("hidden");
+  } else {
+    errEl.textContent = "";
+    errEl.classList.add("hidden");
+  }
+  if (!ownerProvisioned) {
+    hintEl.innerHTML =
+      "Owner password not set yet. Run on the host:<br><code>cd ~/code/inchara-tunes &amp;&amp; .venv/bin/python -m app.auth provision</code>";
+    hintEl.classList.remove("hidden");
+  } else {
+    hintEl.classList.add("hidden");
+  }
+  if (pwdEl) {
+    pwdEl.value = "";
+    setTimeout(() => pwdEl.focus(), 30);
+  }
+}
+
+function hideAuthOverlay() {
+  const overlay = $("authOverlay");
+  if (overlay) overlay.classList.add("hidden");
+}
 
 const state = {
   songs: [],
@@ -91,7 +145,21 @@ function showToast(msg) {
 }
 
 async function api(url, opts = {}) {
-  const res = await fetch(url, opts);
+  const headers = new Headers(opts.headers || {});
+  const token = getAuthToken();
+  if (token && !headers.has("Authorization")) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+  const res = await fetch(url, {
+    credentials: "same-origin",
+    ...opts,
+    headers,
+  });
+  if (res.status === 401 && url !== "/api/auth/sign-in") {
+    setAuthToken("");
+    showAuthOverlay("Session expired. Please sign in again.", true);
+    throw new Error("Valid owner session required");
+  }
   if (!res.ok) {
     let detail = res.statusText;
     try {
@@ -100,6 +168,7 @@ async function api(url, opts = {}) {
     } catch {}
     throw new Error(detail);
   }
+  if (res.status === 204) return null;
   const ct = res.headers.get("content-type") || "";
   if (ct.includes("application/json")) return res.json();
   return res;
@@ -1941,14 +2010,81 @@ function bindEvents() {
   };
 }
 
-async function init() {
-  populateTargetNoteSelect();
-  await loadSettings();
-  renderCTS1TonePanel();
-  buildVirtualPiano(state.settings.keyboard_layout);
-  setupAudioListeners();
-  bindEvents();
+async function bootAuthenticatedApp() {
+  if (!appBooted) {
+    appBooted = true;
+    populateTargetNoteSelect();
+    await loadSettings();
+    renderCTS1TonePanel();
+    buildVirtualPiano(state.settings.keyboard_layout);
+    setupAudioListeners();
+    bindEvents();
+  } else {
+    await loadSettings();
+  }
   await Promise.all([refreshColabStatus(), loadLibrary()]);
+}
+
+function bindAuthEvents() {
+  const form = $("authForm");
+  if (form) {
+    form.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const pwd = $("authPassword").value;
+      const btn = $("btnAuthSubmit");
+      const errEl = $("authError");
+      btn.disabled = true;
+      errEl.classList.add("hidden");
+      try {
+        const res = await api("/api/auth/sign-in", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ password: pwd }),
+        });
+        setAuthToken(res.access_token);
+        hideAuthOverlay();
+        $("btnSignOut")?.classList.remove("hidden");
+        await bootAuthenticatedApp();
+      } catch (err) {
+        errEl.textContent = err.message || "Sign-in failed";
+        errEl.classList.remove("hidden");
+        $("authPassword").select();
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  }
+
+  const signOutBtn = $("btnSignOut");
+  if (signOutBtn) {
+    signOutBtn.addEventListener("click", async () => {
+      try {
+        await api("/api/auth/sign-out", { method: "POST" });
+      } catch {}
+      setAuthToken("");
+      state.songs = [];
+      state.currentSong = null;
+      showAuthOverlay("", true);
+    });
+  }
+}
+
+async function init() {
+  bindAuthEvents();
+  try {
+    const status = await api("/api/auth/status");
+    authEnforced = Boolean(status.auth_enforced);
+    if (authEnforced) {
+      $("btnSignOut")?.classList.remove("hidden");
+    }
+    if (authEnforced && !status.authenticated) {
+      showAuthOverlay("", Boolean(status.owner_provisioned));
+      return;
+    }
+  } catch (err) {
+    console.warn("Auth status check failed:", err);
+  }
+  await bootAuthenticatedApp();
 }
 
 init();
